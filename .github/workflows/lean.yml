@@ -1,0 +1,39 @@
+name: Lean CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Static Hygiene Audit
+        run: |
+          python3 - << 'EOF'
+          import pathlib, re
+          for p in pathlib.Path(".").glob("*.lean"):
+              txt = re.sub(r"/-.*?-/|--[^\n]*", "", p.read_text(), flags=re.S)
+              for pat in [r"\bsorry\b", r"\badmit\b", r"\baxiom\b", r"\bopaque\b", r"\bnative_decide\b", r"import\s+Lean", r"import\s+OAI", r"\bmeta\b", r"\belab\b", r"\bmacro\b"]:
+                  assert not re.search(pat, txt), f"Forbidden token {pat} in {p}"
+          print("Static hygiene audit passed!")
+          EOF
+      - name: Install elan
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+      - name: Get Mathlib cache
+        run: lake exe cache get
+      - name: Build and verify axioms
+        run: |
+          lake build Erdos293Base Erdos293Pure Submission Proof
+          SUB_OUT=$(lake env lean Submission.lean)
+          test -z "$SUB_OUT"
+          OUT=$(lake env lean Proof.lean)
+          echo "$OUT"
+          echo "$OUT" | grep -Fq "'Erdos293.vanDoornTangLowerBound' depends on axioms: [propext, Classical.choice, Quot.sound]"
+          echo "$OUT" | grep -Fq "'Erdos293.superFactorialGrowth' depends on axioms: [propext, Classical.choice, Quot.sound]"
+          echo "$OUT" | grep -Fq "'Erdos293.sylvesterUpperBound' depends on axioms: [propext, Classical.choice, Quot.sound]"
+          echo "$OUT" | grep -Fq "'Submission.solution' depends on axioms: [propext, Classical.choice, Quot.sound]"
