@@ -347,9 +347,11 @@ theorem voseD_props :
         have hq_pos : 0 < voseM (m + 1) / d :=
           div_pos_of_mul_eq (voseM_pos (m + 1)) hmul
         refine ⟨hq_pos, ⟨d, by rw [mul_comm]; exact hmul.symm⟩, ?_⟩
-        have hdiv : voseM (m + 1) / (voseM (m + 1) / d) = d := by
-          conv_lhs => rw [← hmul]
-          exact Nat.mul_div_cancel _ hq_pos
+        let q := voseM (m + 1) / d
+        have hmul_q : d * q = voseM (m + 1) := hmul
+        have hdiv : voseM (m + 1) / q = d := by
+          rw [← hmul_q]
+          exact Nat.mul_div_cancel d hq_pos
         rw [hdiv]
         simp only [voseD, Finset.mem_union]
         exact Or.inl (Or.inr hd)
@@ -419,11 +421,13 @@ lemma CoversBracket.dyadic_chain {D : Finset ℕ} {G a b : ℕ}
       CoversBracket ((Finset.range (S + 1)).biUnion fun s => D.image (fun d => 2 ^ s * d))
         G a (2 ^ S * b)
   | 0 => by
-      simp only [zero_add, Finset.range_one, Finset.biUnion_singleton, pow_zero, one_mul]
+      rw [pow_zero, one_mul]
       refine h.mono ?_
       intro d hd
+      rw [Finset.mem_biUnion]
+      refine ⟨0, Finset.mem_range.mpr (by decide), ?_⟩
       rw [Finset.mem_image]
-      exact ⟨d, hd, one_mul d⟩
+      exact ⟨d, hd, by simp⟩
   | S + 1 => by
       have ih := CoversBracket.dyadic_chain hover h S
       have hsc := CoversBracket.scale (2 ^ (S + 1)) (by positivity) h
@@ -1076,7 +1080,7 @@ theorem vose_fraction_tower {K a b : ℕ}
     exact ⟨(hV_rng v hv).2 he_lt_b, fun hb3 => hV_3 v hv hM3 hb3⟩
   · rw [Finset.sum_union hdisj, hU_sum, hV_sum]
     simp only [one_mul]
-    have hb_pos : 0 < b := lt_of_le_of_lt ha hab
+    have hb_pos : 0 < b := by omega
     have hb0 : (b : ℚ) ≠ 0 := by positivity
     have hM0 : (M : ℚ) ≠ 0 := by positivity
     have hdivQ : (b : ℚ) * (q : ℚ) + (e : ℚ) = (a : ℚ) * (M : ℚ) := by exact_mod_cast hdiv_eq
@@ -1288,9 +1292,8 @@ private lemma modThree_unit_expansion {m : ℕ} (hm : 433 ≤ m) :
   · rw [Finset.card_insert_of_notMem hmt_not_mem, Finset.card_biUnion hpw_disj]
     have hrow_card : ∀ i ∈ Finset.range t, (modThreeRow m i).card = 13 :=
       fun i _ => (modThreeRow_props m i (by omega)).1
-    rw [Finset.sum_congr rfl hrow_card, Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-    have ht3 : t ≤ 3 := ht_bounds.2
-    omega
+    rw [Finset.sum_congr rfl hrow_card, Finset.sum_const, Finset.card_range, smul_eq_mul]
+    linarith [ht_bounds.2]
   · intro w hw
     rcases Finset.mem_insert.mp hw with rfl | hwin
     · exact ⟨by omega, ht_dvd⟩
