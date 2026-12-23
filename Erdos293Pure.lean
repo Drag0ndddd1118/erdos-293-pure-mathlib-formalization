@@ -44,6 +44,19 @@ private lemma nat_lt_two_pow : ∀ b : ℕ, b < 2 ^ b
       rw [pow_succ]
       omega
 
+private lemma div_pos_of_mul_eq {a q M : ℕ} (hM : 0 < M) (h : a * q = M) : 0 < q := by
+  cases q with
+  | zero => rw [mul_zero] at h; omega
+  | succ k => exact Nat.succ_pos k
+
+private lemma div_ge_two_of_lt_mul_eq {d q M : ℕ} (hlt : d < M) (h : d * q = M) : 2 ≤ q := by
+  cases q with
+  | zero => rw [mul_zero] at h; omega
+  | succ k =>
+      cases k with
+      | zero => simp at h; omega
+      | succ m => omega
+
 /-! ### Part A: Prime-Free Self-Dual Bracketed Divisor Tower (`3 ∤ M_m`, `M_m = R_m * L_m^2`) -/
 
 def voseA (m : ℕ) : ℕ := 4 ^ m
@@ -109,13 +122,17 @@ lemma voseM_pos : ∀ m : ℕ, 0 < voseM m
   | 0 => by decide
   | m + 1 => by
       simp only [voseM]
-      positivity
+      exact Nat.mul_pos
+        (Nat.mul_pos
+          (Nat.mul_pos (Nat.two_pow_pos _) (pow_pos (voseA_pos (m + 1)) 4))
+          (pow_pos (voseB_pos (m + 1)) 4))
+        (voseM_pos m)
 
 lemma two_pow_voseS (m : ℕ) : 2 ^ voseS m = 256 * voseA m ^ 4 := by
   unfold voseS voseA
   have h4 : (4 : ℕ) = 2 ^ 2 := by decide
   rw [h4, ← pow_mul, ← pow_mul]
-  have hexp : 8 * m + 8 = 8 + 2 * m * 4 := by omega
+  have hexp : 8 * m + 8 = 8 + 2 * (m * 4) := by omega
   rw [hexp, pow_add]
   norm_num
 
@@ -134,13 +151,13 @@ lemma two_pow_eight_sq_le_voseM : ∀ m : ℕ, 2 ^ (8 * m ^ 2) ≤ voseM m
   | 0 => by decide
   | m + 1 => by
       simp only [voseM]
-      have hS : 2 ^ (8 * m + 16) = 2 ^ voseS (m + 1) := by
-        unfold voseS; congr 1; omega
+      have hS : 2 ^ (8 * m + 16) = 2 ^ voseS (m + 1) :=
+        congrArg (2 ^ ·) (by unfold voseS; omega)
       have hA : 2 ^ (8 * m + 8) = voseA (m + 1) ^ 4 := by
         unfold voseA
         have h4 : (4 : ℕ) = 2 ^ 2 := by decide
         rw [h4, ← pow_mul, ← pow_mul]
-        congr 1; omega
+        exact congrArg (2 ^ ·) (by omega)
       have hB : 1 ≤ voseB (m + 1) ^ 4 := Nat.one_le_pow 4 _ (voseB_pos (m + 1))
       have hM : 2 ^ (8 * m ^ 2) ≤ voseM m := two_pow_eight_sq_le_voseM m
       have hexp : 8 * (m + 1) ^ 2 ≤ (8 * m + 16) + (8 * m + 8) + 8 * m ^ 2 := by nlinarith
@@ -180,7 +197,7 @@ lemma not_three_dvd_mul {a b : ℕ} (ha : ¬ 3 ∣ a) (hb : ¬ 3 ∣ b) : ¬ 3 �
   · exact hb h2
 
 lemma not_three_dvd_pow {a : ℕ} (ha : ¬ 3 ∣ a) : ∀ k : ℕ, ¬ 3 ∣ a ^ k
-  | 0 => by decide
+  | 0 => by rw [pow_zero]; decide
   | k + 1 => by
       rw [pow_succ]
       exact not_three_dvd_mul (not_three_dvd_pow ha k) ha
@@ -304,14 +321,17 @@ theorem voseD_props :
                     (d * (voseM m / d)) := by ring
             _ = 2 ^ voseS (m + 1) * voseA (m + 1) ^ 4 * voseB (m + 1) ^ 4 * voseM m := by
                 rw [h2, hA, hB, hdd']
-        have hw_pos : 0 < 2 ^ s * voseA (m + 1) ^ (4 - t) * voseB (m + 1) ^ t * d := by
-          have := voseA_pos (m + 1)
-          have := voseB_pos (m + 1)
-          positivity
+        have hw_pos : 0 < 2 ^ s * voseA (m + 1) ^ (4 - t) * voseB (m + 1) ^ t * d :=
+          Nat.mul_pos
+            (Nat.mul_pos
+              (Nat.mul_pos (Nat.two_pow_pos s) (pow_pos (voseA_pos (m + 1)) (4 - t)))
+              (pow_pos (voseB_pos (m + 1)) t))
+            hd_pos
         refine ⟨hw_pos, ⟨w', hww'.symm⟩, ?_⟩
         have hdiv :
             voseM (m + 1) / (2 ^ s * voseA (m + 1) ^ (4 - t) * voseB (m + 1) ^ t * d) = w' := by
-          rw [← hww', Nat.mul_div_cancel_left _ hw_pos]
+          conv_lhs => rw [← hww']
+          exact Nat.mul_div_cancel_left w' hw_pos
         rw [hdiv]
         simp only [voseD, Finset.mem_union]
         exact Or.inl (Or.inl (mem_voseCore (by omega) (by omega) hd_dual))
@@ -324,12 +344,8 @@ theorem voseD_props :
         obtain ⟨hd_pos, hd_dvd, _⟩ := ih d hd
         have hd_dvd1 : d ∣ voseM (m + 1) := dvd_trans hd_dvd hM_dvd
         have hmul : d * (voseM (m + 1) / d) = voseM (m + 1) := Nat.mul_div_cancel' hd_dvd1
-        have hq_pos : 0 < voseM (m + 1) / d := by
-          by_contra h0
-          have hq0 : voseM (m + 1) / d = 0 := by omega
-          rw [hq0, mul_zero] at hmul
-          have := voseM_pos (m + 1)
-          omega
+        have hq_pos : 0 < voseM (m + 1) / d :=
+          div_pos_of_mul_eq (voseM_pos (m + 1)) hmul
         refine ⟨hq_pos, ⟨d, by rw [mul_comm]; exact hmul.symm⟩, ?_⟩
         have hdiv : voseM (m + 1) / (voseM (m + 1) / d) = d := by
           conv_lhs => rw [← hmul]
@@ -406,7 +422,8 @@ lemma CoversBracket.dyadic_chain {D : Finset ℕ} {G a b : ℕ}
       simp only [zero_add, Finset.range_one, Finset.biUnion_singleton, pow_zero, one_mul]
       refine h.mono ?_
       intro d hd
-      simpa using Finset.mem_image_of_mem (fun x => 1 * x) hd
+      rw [Finset.mem_image]
+      exact ⟨d, hd, one_mul d⟩
   | S + 1 => by
       have ih := CoversBracket.dyadic_chain hover h S
       have hsc := CoversBracket.scale (2 ^ (S + 1)) (by positivity) h
@@ -489,11 +506,7 @@ lemma CoversBracket.reflect {D : Finset ℕ} {M G a b : ℕ}
   intro p q hq hlo hhi
   have haM : a * (M / a) = M := Nat.mul_div_cancel' ha_dvd
   have hbM : b * (M / b) = M := Nat.mul_div_cancel' hb_dvd
-  have hMb_pos : 0 < M / b := by
-    by_contra h0
-    have hMb0 : M / b = 0 := by omega
-    rw [hMb0, mul_zero] at hbM
-    omega
+  have hMb_pos : 0 < M / b := div_pos_of_mul_eq hM hbM
   have hp_pos : 0 < p := lt_of_lt_of_le (Nat.mul_pos hq hMb_pos) hlo
   have hlo' : p * a ≤ q * M := by
     calc
@@ -561,7 +574,7 @@ theorem vose_covers_plateau :
       have hB_eq : 4 * 4 ^ m + 1 = voseB (m + 1) := by unfold voseB; rw [hG_eq]
       have hover :
           2 * ((4 * 4 ^ m) ^ 4 * voseL m) ≤ (4 * 4 ^ m + 1) ^ 4 * (voseM m / voseL m) := by
-        rw [hA_eq, hB_eq, voseM_div_voseL m]
+        rw [hB_eq, hA_eq, voseM_div_voseL m]
         have hAB : voseA (m + 1) ^ 4 ≤ voseB (m + 1) ^ 4 := by
           apply Nat.pow_le_pow_left
           unfold voseA voseB; omega
@@ -585,7 +598,7 @@ theorem vose_covers_plateau :
       intro x hx
       simp only [Finset.mem_biUnion, Finset.mem_range, Finset.mem_image] at hx
       rcases hx with ⟨s, hs, y, ⟨t, ht, d, hd, rfl⟩, rfl⟩
-      rw [hA_eq, hB_eq]
+      change 2 ^ s * (voseA (m + 1) ^ (4 - t) * voseB (m + 1) ^ t * d) ∈ voseD (m + 1)
       have hmul :
           2 ^ s * (voseA (m + 1) ^ (4 - t) * voseB (m + 1) ^ t * d) =
             2 ^ s * voseA (m + 1) ^ (4 - t) * voseB (m + 1) ^ t * d := by ring
@@ -642,12 +655,13 @@ lemma CoversBracket.step_strict {D : Finset ℕ} {G a b x : ℕ}
     · omega
     · simp; omega
   · have hlt : x < d₂ := lt_of_le_of_ne h2 hEq
+    have hGx : G * x < (G + 1) * d₁ :=
+      lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hlt (by omega)) h3
+    obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le h1
     refine ⟨d₁, hd₁, h1, ?_, ?_⟩
-    · have hGx : G * x < (G + 1) * d₁ :=
-        lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hlt (by omega)) h3
+    · rw [Nat.add_sub_cancel_left]
       nlinarith
-    · have hGx : G * x < (G + 1) * d₁ :=
-        lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hlt (by omega)) h3
+    · rw [Nat.add_sub_cancel_left]
       nlinarith
 
 lemma descent_steps {D : Finset ℕ} {G a b : ℕ}
@@ -665,7 +679,7 @@ lemma descent_steps {D : Finset ℕ} {G a b : ℕ}
       ⟨[], x, le_rfl, by simp, List.Pairwise.nil, by simp, by simp, by simp, Or.inr (by simp)⟩
   | t + 1, x, bound, hxb, hx_hi => by
       by_cases hxa : x < a
-      · exact ⟨[], x, by omega, by simp, List.Pairwise.nil, by simp, by simp, by simp, Or.inl hxa⟩
+      · exact ⟨[], x, by simp, by simp, List.Pairwise.nil, by simp, by simp, by simp, Or.inl hxa⟩
       · have hx_lo : a ≤ x := by omega
         obtain ⟨d, hdD, hdx, hrem_lt_d, hcontr⟩ :=
           CoversBracket.step_strict hG ha hcov hx_lo hx_hi
@@ -789,7 +803,7 @@ private lemma voseB_pow_four_le (k : ℕ) : voseB (k + 1) ^ 4 ≤ 4 * voseA (k +
   rw [hd]
   have hid :
       4 * (4 + d) ^ 4 =
-        (4 + d + 1) ^ 4 + (3 * d ^ 4 + 44 * d ^ 3 + 246 * d ^ 2 + 604 * d + 399) := by
+        (4 + d + 1) ^ 4 + (3 * d ^ 4 + 44 * d ^ 3 + 234 * d ^ 2 + 524 * d + 399) := by
     ring
   omega
 
@@ -823,7 +837,7 @@ private lemma plateau_ratio_le {K : ℕ} (hK : 1 ≤ K) :
   have h2 : 4 * K ^ 2 + 14 * K + 8 ≤ 2 * K * (2 * K + 11) := by nlinarith
   have h3 : 2 ^ (2 * K * (2 * K + 11)) = (4 ^ K) ^ (2 * K + 11) := by
     have h4 : (4 : ℕ) = 2 ^ 2 := by decide
-    rw [h4, ← pow_mul, ← pow_mul]
+    rw [h4, ← pow_mul, ← pow_mul, mul_assoc]
   calc
     voseR K ≤ 2 ^ (4 * K ^ 2 + 14 * K + 8) := h1
     _ ≤ 2 ^ (2 * K * (2 * K + 11)) := Nat.pow_le_pow_right (by decide) h2
@@ -847,14 +861,8 @@ private lemma descent_upper_ladder (K : ℕ) :
         descent_upper_ladder K j (le_of_lt hjK) hxb hx0
       have hr₁_bound : r₁ < bound := by omega
       have hcov := vose_covers_upper_rung hjK
-      have ha_pos : 1 ≤ voseM K / voseL (j + 1) := by
-        have hdvd := voseL_dvd_voseM hjK
-        have hmul := Nat.mul_div_cancel' hdvd
-        have hM := voseM_pos K
-        by_contra h0
-        have hq0 : voseM K / voseL (j + 1) = 0 := by omega
-        rw [hq0, mul_zero] at hmul
-        omega
+      have ha_pos : 1 ≤ voseM K / voseL (j + 1) :=
+        div_pos_of_mul_eq (voseM_pos K) (Nat.mul_div_cancel' (voseL_dvd_voseM hjK))
       have hratio : voseM K / voseL j ≤ (4 ^ j + 1) ^ 8 * (voseM K / voseL (j + 1)) := by
         have hdvd := voseL_dvd_voseM hjK
         have hmul : voseL j * (voseA (j + 1) ^ 4 * (voseM K / voseL (j + 1))) = voseM K := by
@@ -863,7 +871,8 @@ private lemma descent_upper_ladder (K : ℕ) :
                 = voseL (j + 1) * (voseM K / voseL (j + 1)) := by simp [voseL]; ring
             _ = voseM K := Nat.mul_div_cancel' hdvd
         have hdiv : voseM K / voseL j = voseA (j + 1) ^ 4 * (voseM K / voseL (j + 1)) := by
-          rw [← hmul, Nat.mul_div_cancel_left _ (voseL_pos j)]
+          conv_lhs => rw [← hmul]
+          exact Nat.mul_div_cancel_left _ (voseL_pos j)
         rw [hdiv]
         exact Nat.mul_le_mul_right _ (rung_ratio_le_eight j)
       have hstep := descent_rung (Nat.one_le_pow j 4 (by decide)) ha_pos hcov hratio
@@ -952,11 +961,7 @@ private lemma scaled_divisor_finset {M c x L : ℕ}
     have hq_eq : M / a = M / b := nat_mul_left_cancel hc heq
     have haM : a * (M / a) = M := Nat.mul_div_cancel' ha_dvd
     have hbM : b * (M / b) = M := Nat.mul_div_cancel' hb_dvd
-    have hqa_pos : 0 < M / a := by
-      by_contra h0
-      have hqa0 : M / a = 0 := by omega
-      rw [hqa0, mul_zero] at haM
-      omega
+    have hqa_pos : 0 < M / a := div_pos_of_mul_eq _hM haM
     refine nat_mul_right_cancel hqa_pos ?_
     rw [haM, hq_eq, hbM]
   have hcard : U.card ≤ L := by
@@ -969,12 +974,7 @@ private lemma scaled_divisor_finset {M c x L : ℕ}
     obtain ⟨d, hd, rfl⟩ := Finset.mem_image.mp hu
     obtain ⟨_hd_pos, hd_lt, hd_dvd⟩ := hprops d (List.mem_toFinset.mp hd)
     have hdM : d * (M / d) = M := Nat.mul_div_cancel' hd_dvd
-    have hqd_ge2 : 2 ≤ M / d := by
-      by_contra hlt2
-      have : M / d = 0 ∨ M / d = 1 := by omega
-      rcases this with h0 | h1
-      · rw [h0, mul_zero] at hdM; omega
-      · rw [h1, mul_one] at hdM; omega
+    have hqd_ge2 : 2 ≤ M / d := div_ge_two_of_lt_mul_eq hd_lt hdM
     nlinarith
   have hrange : ∀ u ∈ U, (c = 1 → u ≤ M ∧ u ∣ M) ∧ (x < c → M < u) := by
     intro u hu
@@ -993,10 +993,7 @@ private lemma scaled_divisor_finset {M c x L : ℕ}
         rw [← hsum]
         exact list_le_sum_of_mem hd_ds
       have hd_lt_c : d < c := lt_of_le_of_lt hd_le_x hxc
-      have hqd_pos : 0 < M / d := by
-        by_contra h0
-        have hqd0 : M / d = 0 := by omega
-        rw [hqd0, mul_zero] at hdM; omega
+      have hqd_pos : 0 < M / d := div_pos_of_mul_eq _hM hdM
       calc
         M = d * (M / d) := hdM.symm
         _ < c * (M / d) := Nat.mul_lt_mul_of_pos_right hd_lt_c hqd_pos
@@ -1014,16 +1011,13 @@ private lemma scaled_divisor_finset {M c x L : ℕ}
     rw [Finset.sum_image hinj_on]
     have hsum_toFinset : ∑ d ∈ ds.toFinset, d = x := by
       rw [← hsum]
-      simpa using (List.sum_toFinset (id : ℕ → ℕ) hnd).symm
+      simpa using List.sum_toFinset (id : ℕ → ℕ) hnd
     have hterm : ∀ d ∈ ds.toFinset,
         (1 : ℚ) / ((c * (M / d) : ℕ) : ℚ) = (d : ℚ) / ((c * M : ℕ) : ℚ) := by
       intro d hd
       obtain ⟨_hd_pos, hd_lt, hd_dvd⟩ := hprops d (List.mem_toFinset.mp hd)
       have hdM : d * (M / d) = M := Nat.mul_div_cancel' hd_dvd
-      have hqd_pos : 0 < M / d := by
-        by_contra h0
-        have hqd0 : M / d = 0 := by omega
-        rw [hqd0, mul_zero] at hdM; omega
+      have hqd_pos : 0 < M / d := div_pos_of_mul_eq _hM hdM
       have hM_pos' : 0 < M := by omega
       have h1 : ((c * (M / d) : ℕ) : ℚ) ≠ 0 := by positivity
       have h2 : ((c * M : ℕ) : ℚ) ≠ 0 := by positivity
@@ -1082,6 +1076,7 @@ theorem vose_fraction_tower {K a b : ℕ}
     exact ⟨(hV_rng v hv).2 he_lt_b, fun hb3 => hV_3 v hv hM3 hb3⟩
   · rw [Finset.sum_union hdisj, hU_sum, hV_sum]
     simp only [one_mul]
+    have hb_pos : 0 < b := lt_of_le_of_lt ha hab
     have hb0 : (b : ℚ) ≠ 0 := by positivity
     have hM0 : (M : ℚ) ≠ 0 := by positivity
     have hdivQ : (b : ℚ) * (q : ℚ) + (e : ℚ) = (a : ℚ) * (M : ℚ) := by exact_mod_cast hdiv_eq
@@ -1121,7 +1116,7 @@ theorem voseEgyptianBound :
     have hb_ge2 : (2 : ℝ) ≤ (b : ℝ) := by exact_mod_cast (by omega : 2 ≤ b)
     have hlog_b_nonneg : 0 ≤ Real.log (b : ℝ) := Real.log_nonneg (by linarith)
     by_cases hn0 : n = 0
-    · subst hn0
+    · rw [hn0, mul_zero, zero_add] at hcard_UV
       have h1 : ((U ∪ V).card : ℝ) ≤ 58 := by exact_mod_cast hcard_UV
       have h2 : (0 : ℝ) ≤ 58 * Real.sqrt (Real.log (b : ℝ)) := by positivity
       linarith
@@ -1190,8 +1185,13 @@ private lemma modThreeRow_props (m i : ℕ) (_hm : 1 ≤ m) :
     have hterm : ∀ d ∈ modThreeUnitySet,
         (1 : ℚ) / ((d * (m + i) * (m + i + 1) : ℕ) : ℚ) =
           ((1 : ℚ) / (((m + i) * (m + i + 1) : ℕ) : ℚ)) * ((1 : ℚ) / (d : ℚ)) := by
-      intro d _
-      push_cast; ring
+      intro d hd
+      have hd_pos : 0 < d := lt_of_lt_of_le (by decide : 0 < 3) (modThreeUnitySet_bounds d hd).1
+      have hd0 : (d : ℚ) ≠ 0 := by positivity
+      have hm_pos : 0 < (m + i) * (m + i + 1) := by positivity
+      have hm0 : (((m + i) * (m + i + 1) : ℕ) : ℚ) ≠ 0 := by positivity
+      push_cast at hm0 ⊢
+      field_simp
     rw [Finset.sum_congr rfl hterm, ← Finset.mul_sum, modThreeUnitySet_sum, mul_one]
 
 private lemma modThreeRow_disjoint {m i₁ i₂ : ℕ}
@@ -1289,6 +1289,7 @@ private lemma modThree_unit_expansion {m : ℕ} (hm : 433 ≤ m) :
     have hrow_card : ∀ i ∈ Finset.range t, (modThreeRow m i).card = 13 :=
       fun i _ => (modThreeRow_props m i (by omega)).1
     rw [Finset.sum_congr rfl hrow_card, Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+    have ht3 : t ≤ 3 := ht_bounds.2
     omega
   · intro w hw
     rcases Finset.mem_insert.mp hw with rfl | hwin
@@ -1442,6 +1443,7 @@ theorem vanDoornTangLowerBound : VanDoornTangLowerBound := by
       _ ≤ (v k : ℝ) := h2_le_v
   · have hkle : (k : ℝ) ≤ 432 := by exact_mod_cast (by omega : k ≤ 432)
     have hk_pos : (0 : ℝ) ≤ (k : ℝ) := by positivity
+    have hk2_le : (k : ℝ) ^ 2 ≤ 200000 := by nlinarith
     have hcle : c * (k : ℝ) ^ 2 ≤ Real.log 2 := by
       dsimp only [c]
       nlinarith
@@ -1521,9 +1523,11 @@ theorem superFactorialGrowth : SuperFactorialGrowth := by
         Nat.ceil (2 * (Real.log C₁ + 1) / c) + 1 ≤ k)
     linarith
   have hlog_C1 : Real.log C₁ < (c / 2) * (k : ℝ) ^ 2 := by
-    have hmul : 2 * (Real.log C₁ + 1) < c * (k : ℝ) := (div_lt_iff₀ hc_pos).mp hk_N2
+    have hmul : 2 * (Real.log C₁ + 1) < (k : ℝ) * c := (div_lt_iff₀ hc_pos).mp hk_N2
     have hkr1 : (1 : ℝ) ≤ (k : ℝ) := by exact_mod_cast hk1
-    have hk_le_sq : c * (k : ℝ) ≤ c * (k : ℝ) ^ 2 := by nlinarith
+    have hksq : (k : ℝ) ≤ (k : ℝ) ^ 2 := by nlinarith
+    have hk_le_sq : c * (k : ℝ) ≤ c * (k : ℝ) ^ 2 :=
+      mul_le_mul_of_nonneg_left hksq hc_pos.le
     linarith
   have hfact : (Nat.factorial k : ℝ) ≤ (k : ℝ) ^ k := by
     exact_mod_cast factorial_le_self_pow k
